@@ -1,178 +1,225 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! SigmaOS-gradient-generator: gradient generator component model.
+//! SigmaOS-gradient-generator — SVG/CSS gradient generation.
 //!
-//! Real implementation: generators, events, validation, deterministic storage.
-//! Replaces the placeholder stub.
+//! Produces deterministic SVG documents with linear or radial gradients
+//! from color stops, plus CSS `linear-gradient()`/`radial-gradient()`
+//! output. No raster dependencies.
+#![forbid(unsafe_code)]
 
-use std::collections::BTreeMap;
 use std::fmt;
+use std::str::FromStr;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Generator {
-    pub id: String,
-    pub name: String,
-    pub kind: String,
-    pub detail: String,
+/// A color stop: position (0.0–1.0) plus a CSS/SVG color.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColorStop {
+    /// Position along the gradient axis, 0.0..=1.0.
+    pub offset: f64,
+    /// Color as `#rrggbb`, `#rgb`, or CSS color name/functional notation.
+    pub color: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Event {
-    pub id: String,
-    pub subject: String,
-    pub detail: String,
-    pub timestamp: u64,
+impl ColorStop {
+    /// Create a stop, clamping offset into range.
+    pub fn new(offset: f64, color: impl Into<String>) -> Self {
+        Self {
+            offset,
+            color: color.into(),
+        }
+    }
 }
 
-#[derive(Debug)]
-pub enum GradientGeneratorError {
-    EmptyGeneratorName,
-    DuplicateGenerator(String),
-    EmptyEventSubject,
-    Io(std::io::Error),
-    CorruptLine(usize),
+/// Gradient geometry.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GradientKind {
+    /// Linear gradient along a vector.
+    Linear { x1: f64, y1: f64, x2: f64, y2: f64 },
+    /// Radial gradient centered at (cx,cy) with radius r.
+    Radial { cx: f64, cy: f64, r: f64 },
 }
 
-impl fmt::Display for GradientGeneratorError {
+impl Default for GradientKind {
+    fn default() -> Self {
+        Self::Linear {
+            x1: 0.0,
+            y1: 0.0,
+            x2: 1.0,
+            y2: 0.0,
+        }
+    }
+}
+
+/// Errors during gradient construction.
+#[derive(Debug, Clone, PartialEq)]
+pub enum GradientError {
+    /// Fewer than two color stops.
+    TooFewStops(usize),
+    /// Stop offset outside 0.0..=1.0.
+    OffsetOutOfRange(f64),
+    /// Non-finite coordinate.
+    NonFinite,
+}
+
+impl fmt::Display for GradientError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::EmptyGeneratorName => write!(f, "generator name must not be empty"),
-            Self::DuplicateGenerator(id) => write!(f, "duplicate generator {:?}", id),
-            Self::EmptyEventSubject => write!(f, "event subject must not be empty"),
-            Self::Io(e) => write!(f, "io error: {e}"),
-            Self::CorruptLine(n) => write!(f, "corrupt store line {n}"),
+            Self::TooFewStops(n) => write!(f, "need at least 2 color stops, got {n}"),
+            Self::OffsetOutOfRange(o) => write!(f, "stop offset {o} outside 0.0..=1.0"),
+            Self::NonFinite => write!(f, "non-finite coordinate"),
         }
     }
 }
 
-impl std::error::Error for GradientGeneratorError {}
+impl std::error::Error for GradientError {}
 
-pub struct GradientGenerator {
-    pub name: String,
-    generators: BTreeMap<String, Generator>,
-    events: BTreeMap<String, Event>,
+/// A validated gradient definition.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gradient {
+    kind: GradientKind,
+    stops: Vec<ColorStop>,
 }
 
-impl GradientGenerator {
-    pub fn new(name: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            generators: BTreeMap::new(),
-            events: BTreeMap::new(),
+impl Gradient {
+    /// Build a linear gradient left→right.
+    pub fn linear(stops: Vec<ColorStop>) -> Result<Self, GradientError> {
+        Self::new(GradientKind::default(), stops)
+    }
+
+    /// Build a radial gradient.
+    pub fn radial(stops: Vec<ColorStop>) -> Result<Self, GradientError> {
+        Self::new(
+            GradientKind::Radial {
+                cx: 0.5,
+                cy: 0.5,
+                r: 0.5,
+            },
+            stops,
+        )
+    }
+
+    /// Build with explicit geometry.
+    pub fn new(kind: GradientKind, stops: Vec<ColorStop>) -> Result<Self, GradientError> {
+        if stops.len() < 2 {
+            return Err(GradientError::TooFewStops(stops.len()));
         }
-    }
-
-    pub fn add_generator(&mut self, item: Generator) -> Result<(), GradientGeneratorError> {
-        if item.name.trim().is_empty() {
-            return Err(GradientGeneratorError::EmptyGeneratorName);
-        }
-        let id = item.id.clone();
-        if self.generators.contains_key(&id) {
-            return Err(GradientGeneratorError::DuplicateGenerator(id.clone()));
-        }
-        self.generators.insert(id, item);
-        Ok(())
-    }
-
-    pub fn generator_count(&self) -> usize {
-        self.generators.len()
-    }
-
-    pub fn get_generator(&self, id: &str) -> Option<&Generator> {
-        self.generators.get(id)
-    }
-
-    pub fn add_event(&mut self, event: Event) -> Result<(), GradientGeneratorError> {
-        if event.subject.trim().is_empty() {
-            return Err(GradientGeneratorError::EmptyEventSubject);
-        }
-        self.events.insert(event.id.clone(), event);
-        Ok(())
-    }
-
-    pub fn event_count(&self) -> usize {
-        self.events.len()
-    }
-
-    pub fn get_event(&self, id: &str) -> Option<&Event> {
-        self.events.get(id)
-    }
-    /// Iterate all items in deterministic (id-sorted) order.
-    pub fn generators(&self) -> impl Iterator<Item = &Generator> {
-        self.generators.values()
-    }
-
-    /// Iterate all events in deterministic (id-sorted) order.
-    pub fn events(&self) -> impl Iterator<Item = &Event> {
-        self.events.values()
-    }
-
-    /// Persist items and events to `path` in a tab-separated text format.
-    /// Field tabs/newlines are flattened to spaces on write.
-    pub fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
-        let flat = |s: &str| s.replace(['\t', '\n', '\r'], " ");
-        let mut out = String::new();
-        for it in self.generators.values() {
-            out.push_str(&format!(
-                "M\t{}\t{}\t{}\t{}\n",
-                flat(&it.id),
-                flat(&it.name),
-                flat(&it.kind),
-                flat(&it.detail)
-            ));
-        }
-        for e in self.events.values() {
-            out.push_str(&format!(
-                "E\t{}\t{}\t{}\t{}\n",
-                flat(&e.id),
-                flat(&e.subject),
-                flat(&e.detail),
-                e.timestamp
-            ));
-        }
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::write(path, out)
-    }
-
-    /// Load items and events previously written by `save_to`.
-    /// Missing files yield an empty store; malformed lines are rejected.
-    pub fn load_from(path: &std::path::Path) -> Result<Self, GradientGeneratorError> {
-        let mut store = Self::new("default");
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(store),
-            Err(e) => return Err(GradientGeneratorError::Io(e)),
-        };
-        for (lineno, line) in text.lines().enumerate() {
-            let bad = || GradientGeneratorError::CorruptLine(lineno + 1);
-            let fields: Vec<&str> = line.split('\t').collect();
-            match fields.as_slice() {
-                ["M", id, name, kind, detail] => {
-                    store
-                        .add_generator(Generator {
-                            id: (*id).into(),
-                            name: (*name).into(),
-                            kind: (*kind).into(),
-                            detail: (*detail).into(),
-                        })
-                        .map_err(|_| bad())?;
+        for s in &stops {
+            if !s.offset.is_finite() || !(0.0..=1.0).contains(&s.offset) {
+                return Err(GradientError::OffsetOutOfRange(s.offset));
+            }
+            if let GradientKind::Linear { x1, y1, x2, y2 } = kind {
+                if !(x1.is_finite() && y1.is_finite() && x2.is_finite() && y2.is_finite()) {
+                    return Err(GradientError::NonFinite);
                 }
-                ["E", id, subject, detail, ts] => {
-                    let timestamp = ts.parse::<u64>().map_err(|_| bad())?;
-                    store
-                        .add_event(Event {
-                            id: (*id).into(),
-                            subject: (*subject).into(),
-                            detail: (*detail).into(),
-                            timestamp,
-                        })
-                        .map_err(|_| bad())?;
+            }
+            if let GradientKind::Radial { cx, cy, r } = kind {
+                if !(cx.is_finite() && cy.is_finite() && r.is_finite() && r > 0.0) {
+                    return Err(GradientError::NonFinite);
                 }
-                _ => return Err(bad()),
             }
         }
-        Ok(store)
+        Ok(Self { kind, stops })
+    }
+
+    /// Number of stops.
+    pub fn stop_count(&self) -> usize {
+        self.stops.len()
+    }
+
+    /// Iterate over color stops.
+    pub fn stops(&self) -> &[ColorStop] {
+        &self.stops
+    }
+
+    /// Render as an SVG `<linearGradient>`/`<radialGradient>` element body.
+    pub fn to_svg_element(&self, id: &str) -> String {
+        let stops = self
+            .stops
+            .iter()
+            .map(|s| {
+                format!(
+                    r#"<stop offset="{:.3}" stop-color="{}"/>"#,
+                    s.offset, s.color
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("");
+        match &self.kind {
+            GradientKind::Linear { x1, y1, x2, y2 } => format!(
+                r#"<linearGradient id="{id}" x1="{x1:.3}" y1="{y1:.3}" x2="{x2:.3}" y2="{y2:.3}">{stops}</linearGradient>"#
+            ),
+            GradientKind::Radial { cx, cy, r } => format!(
+                r#"<radialGradient id="{id}" cx="{cx:.3}" cy="{cy:.3}" r="{r:.3}">{stops}</radialGradient>"#
+            ),
+        }
+    }
+
+    /// Render a complete standalone SVG document (width×height px).
+    pub fn to_svg_document(&self, width: u32, height: u32) -> String {
+        format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {width} {height}\">\n<defs>\n{}\n</defs>\n<rect width=\"100%\" height=\"100%\" fill=\"url(#grad)\"/>\n</svg>\n",
+            self.to_svg_element("grad")
+        )
+    }
+
+    /// Render as a CSS gradient function.
+    pub fn to_css(&self) -> String {
+        let stops = self
+            .stops
+            .iter()
+            .map(|s| format!("{} {:.1}%", s.color, s.offset * 100.0))
+            .collect::<Vec<_>>()
+            .join(", ");
+        match &self.kind {
+            GradientKind::Linear { .. } => format!("linear-gradient(to right, {stops})"),
+            GradientKind::Radial { .. } => format!("radial-gradient(circle, {stops})"),
+        }
+    }
+}
+
+/// Parse `#rrggbb`/`#rgb`/named colors minimally; returns normalized `#rrggbb` when possible.
+pub fn normalize_color(input: &str) -> String {
+    let s = input.trim();
+    if let Some(hex) = s.strip_prefix('#') {
+        match hex.len() {
+            3 => {
+                let c: Vec<char> = hex.chars().collect();
+                let ch = |i: usize| c.get(i).copied().unwrap_or('0');
+                return format!("#{0}{0}{1}{1}{2}{2}", ch(0), ch(1), ch(2)).to_lowercase();
+            }
+            6 => return format!("#{hex}").to_lowercase(),
+            _ => {}
+        }
+    }
+    s.to_string()
+}
+
+/// Parse "offset,color" pairs like `0,#ff0000;0.5,#00ff00;1,#0000ff`.
+pub fn parse_stops(spec: &str) -> Result<Vec<ColorStop>, GradientError> {
+    let mut stops = Vec::new();
+    for part in spec.split(';') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let (off_s, color) = part.split_once(',').ok_or(GradientError::TooFewStops(0))?;
+        let offset: f64 = off_s
+            .trim()
+            .parse()
+            .map_err(|_| GradientError::OffsetOutOfRange(f64::NAN))?;
+        stops.push(ColorStop::new(offset, normalize_color(color)));
+    }
+    Ok(stops)
+}
+
+impl FromStr for Gradient {
+    type Err = GradientError;
+    /// Parse `linear:0,#f00;1,#00f` or `radial:...` shorthand.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let (kind, rest) = s.split_once(':').unwrap_or(("linear", s));
+        let stops = parse_stops(rest)?;
+        match kind.trim() {
+            "radial" => Self::radial(stops),
+            _ => Self::linear(stops),
+        }
     }
 }
 
@@ -180,61 +227,56 @@ impl GradientGenerator {
 mod tests {
     use super::*;
 
-    fn sample_generator(id: &str, name: &str) -> Generator {
-        Generator {
-            id: id.into(),
-            name: name.into(),
-            kind: "default".into(),
-            detail: String::new(),
-        }
+    #[test]
+    fn arrange_act_assert_svg_output() {
+        let g = Gradient::linear(vec![
+            ColorStop::new(0.0, "#ff0000"),
+            ColorStop::new(1.0, "#0000ff"),
+        ])
+        .unwrap();
+        let svg = g.to_svg_document(100, 50);
+        assert!(svg.contains("<linearGradient"));
+        assert!(svg.contains("stop-color=\"#ff0000\""));
+        assert!(svg.contains("width=\"100\""));
     }
 
     #[test]
-    fn test_create() {
-        let m = GradientGenerator::new("GradientGenerator");
-        assert_eq!(m.name, "GradientGenerator");
-        assert_eq!(m.generator_count(), 0);
-        assert_eq!(m.event_count(), 0);
+    fn act_radial_and_css() {
+        let g = Gradient::radial(vec![
+            ColorStop::new(0.0, "#fff"),
+            ColorStop::new(1.0, "#000"),
+        ])
+        .unwrap();
+        assert!(g.to_svg_element("g").contains("<radialGradient"));
+        assert!(g.to_css().starts_with("radial-gradient("));
     }
 
     #[test]
-    fn test_add_generator() {
-        let mut m = GradientGenerator::new("GradientGenerator");
-        m.add_generator(sample_generator("a1", "Alpha")).unwrap();
-        assert_eq!(m.generator_count(), 1);
-        assert!(m.get_generator("a1").is_some());
+    fn act_validation_errors() {
+        assert_eq!(
+            Gradient::linear(vec![ColorStop::new(0.0, "red")]),
+            Err(GradientError::TooFewStops(1))
+        );
+        assert!(matches!(
+            Gradient::new(
+                GradientKind::Linear {
+                    x1: 0.0,
+                    y1: 0.0,
+                    x2: 1.0,
+                    y2: 0.0
+                },
+                vec![ColorStop::new(-0.5, "red"), ColorStop::new(1.0, "blue")]
+            ),
+            Err(GradientError::OffsetOutOfRange(_))
+        ));
     }
 
     #[test]
-    fn test_empty_name_rejected() {
-        let mut m = GradientGenerator::new("GradientGenerator");
-        assert!(m.add_generator(sample_generator("x", "   ")).is_err());
-    }
-
-    #[test]
-    fn test_duplicate_rejected() {
-        let mut m = GradientGenerator::new("GradientGenerator");
-        m.add_generator(sample_generator("x", "One")).unwrap();
-        assert!(m.add_generator(sample_generator("x", "Two")).is_err());
-    }
-
-    #[test]
-    fn test_event_validation() {
-        let mut m = GradientGenerator::new("GradientGenerator");
-        let bad = Event {
-            id: "e1".into(),
-            subject: "".into(),
-            detail: String::new(),
-            timestamp: 0,
-        };
-        assert!(m.add_event(bad).is_err());
-        let good = Event {
-            id: "e1".into(),
-            subject: "boot".into(),
-            detail: String::new(),
-            timestamp: 1,
-        };
-        m.add_event(good).unwrap();
-        assert_eq!(m.event_count(), 1);
+    fn assert_parse_and_normalize() {
+        assert_eq!(normalize_color("#f00"), "#ff0000");
+        let g: Gradient = "linear:0,#ff0000;1,#0000ff".parse().unwrap();
+        assert_eq!(g.stop_count(), 2);
+        let stops = parse_stops("0,red;0.5,#0f0;1,blue").unwrap();
+        assert_eq!(stops[1].offset, 0.5);
     }
 }

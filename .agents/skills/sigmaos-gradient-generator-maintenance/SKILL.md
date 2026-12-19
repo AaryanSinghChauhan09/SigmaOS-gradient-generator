@@ -1,6 +1,6 @@
 ---
 name: sigmaos-gradient-generator-maintenance
-description: Maintain SigmaOS-gradient-generator (system): Gradient generator component for SigmaOS
+description: "Maintain SigmaOS-gradient-generator (system): Gradient generator component for SigmaOS"
 ---
 
 # SigmaOS-gradient-generator Maintenance & Parity Skill

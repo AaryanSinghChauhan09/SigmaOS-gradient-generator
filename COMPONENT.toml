@@ -7,7 +7,7 @@ description = "SVG/CSS gradient generation"
 upstream = []
 
 [contract]
-provides = ["component"]
+provides = ["sigmaos-gradient-generator"]
 depends_on = ["SigmaOS-system"]
 
 [maturity]

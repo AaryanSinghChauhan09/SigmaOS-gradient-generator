@@ -3,7 +3,7 @@ name = "SigmaOS-gradient-generator"
 tier = 2
 stability = "beta"
 language = "rust"
-description = "Gradient generator component for SigmaOS"
+description = "SVG/CSS gradient generation"
 upstream = []
 
 [contract]

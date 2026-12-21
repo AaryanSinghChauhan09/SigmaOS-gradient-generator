@@ -1,6 +1,6 @@
 # SigmaOS-gradient-generator Component Wiki
 
-Gradient generator component for SigmaOS
+SVG/CSS gradient generation
 
 ## Component contract
 

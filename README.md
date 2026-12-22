@@ -1,6 +1,6 @@
 # SigmaOS-gradient-generator
 
-- **Description:** Gradient generator component for SigmaOS
+- **Description:** SVG/CSS gradient generation
 - **Language:** rust · **Maturity:** Implemented
 - **Implementation:** Rust crate — 2 source file(s), ~324 non-empty LOC
 - **Tests:** `tests/` present

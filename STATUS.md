@@ -4,7 +4,7 @@
 
 ## 1. Current Working Status
 
-- **Description:** Gradient generator component for SigmaOS
+- **Description:** SVG/CSS gradient generation
 - **Working State:** **Implemented & Tested**
 - **Component Metadata:** Name `SigmaOS-gradient-generator` · Version `0.1.0` · Kind `common_lib` · Category `Developer Tools`
 - **Declared Maturity:** `Implemented` | **Active Registry (`COMPONENTS-ACTIVE.toml`):** No

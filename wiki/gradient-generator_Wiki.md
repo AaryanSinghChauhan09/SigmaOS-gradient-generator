@@ -4,7 +4,7 @@ SVG/CSS gradient generation
 
 ## Component contract
 
-- **Provides:** component
+- **Provides:** `sigmaos-gradient-generator`
 - **Depends on:** SigmaOS-system
 - **Maturity:** Implemented
 - **Language:** rust

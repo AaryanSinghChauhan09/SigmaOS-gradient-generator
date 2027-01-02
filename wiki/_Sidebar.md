@@ -1,6 +1,7 @@
 ## SigmaOS-gradient-generator
 
 - [Home](Home.md)
+- [Development-Plan](Development-Plan.md) — SigmaOS-gradient-generator — Development Plan
 - [gradient-generator_Wiki](gradient-generator_Wiki.md) — SigmaOS-gradient-generator Component Wiki
 
 ## Fleet

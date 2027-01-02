@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! gradient-generator — SVG/CSS gradient CLI.
 use std::env;
 use std::process::ExitCode;

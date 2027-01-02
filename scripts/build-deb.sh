@@ -61,7 +61,7 @@ trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "${STAGE}/DEBIAN" \
          "${STAGE}/usr/bin" \
          "${STAGE}/usr/share/doc/sigmaos-gradient-generator"
-install -m 755 "target/${TARGET_SUBDIR}${PROFILE}/SigmaOS-gradient-generator" \
+install -m 755 "target/${TARGET_SUBDIR}${PROFILE}/SigmaOS_gradient_generator" \
         "${STAGE}/usr/bin/sigmaos-gradient-generator"
 install -m 644 debian/copyright \
         "${STAGE}/usr/share/doc/sigmaos-gradient-generator/copyright"

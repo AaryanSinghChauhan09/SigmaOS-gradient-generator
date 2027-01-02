@@ -1,0 +1,1 @@
+**SigmaOS-gradient-generator** · [Repository](https://github.com/AaryanSinghChauhan09/SigmaOS-gradient-generator) · [Issues](https://github.com/AaryanSinghChauhan09/SigmaOS-gradient-generator/issues) · [SigmaOS Wiki](https://github.com/AaryanSinghChauhan09/SigmaOS/wiki)
